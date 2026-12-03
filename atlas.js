@@ -13,15 +13,47 @@ const html = (tag, content, className) => {
   if (className) el.className = className;
   return el;
 };
-const x = (longitude) => (longitude - 68) * 12.5;
-const y = (latitude) => (56.5 - latitude) * 10;
+const ATLASES = {
+  world: {
+    kicker:"WORLD HISTORY", title:["世界","历史"], intro:"从早期文明到当代，沿时间轴对照不同地区的政权、交流与转折。",
+    periods:WORLD_HISTORY, eras:WORLD_ERAS, initial:1500, projection:[-180,2.5,84,2.92], graticule:[30,20],
+    land:WORLD_LAND, admin:WORLD_ADMIN, showAdmin:false, reference:"现代国界参照", credit:"陆地及现代参照：Natural Earth · 历史色块只展示部分代表性政权",
+    marks:[[-3000,"前3000"],[117,"罗马"],[750,"中古"],[1500,"跨洋交流"],[1914,"世界大战"],[2020,"2020"]],
+    geography:[[-145,10,"太 平 洋"],[-43,8,"大 西 洋"],[77,-26,"印 度 洋"],[158,16,"太 平 洋"]],
+  },
+  china: {
+    kicker:"CHINESE HISTORY", title:["中国","历史"], intro:"从史前文化到当代，细看历代政权的疆域变迁、都城和关键事件。",
+    periods:HISTORY, eras:ERAS, initial:742, projection:[68,12.5,56.5,10], graticule:[5,5],
+    land:LAND, admin:PROVINCES.map(([code,name,,anchor,polygons])=>[code,name,anchor,polygons]), showAdmin:true, reference:"现代省级参照",
+    credit:"底图：Natural Earth · 现代区划：DataV · 历史疆域：教学示意",
+    marks:[[-3000,"前3000"],[-260,"战国"],[229,"三国"],[742,"盛唐"],[1421,"明"],[2020,"2020"]],
+    geography:[[93,49,"阿尔泰山脉"],[83,35,"青藏高原"],[98,27,"横断山脉"],[115.6,26,"长江"],[127,36,"黄海"],[126.5,25,"东海"],[112.8,17.3,"南海"],[132,41,"日本海"]],
+  },
+  japan: {
+    kicker:"JAPANESE HISTORY", title:["日本","历史"], intro:"从绳文聚落到幕府与战后日本，沿着列岛地图追踪都城和权力的变迁。",
+    periods:JAPAN_HISTORY, eras:JAPAN_ERAS, initial:1575, projection:[116,22,48,17], graticule:[5,5],
+    land:LAND, admin:JAPAN_ADMIN, showAdmin:true, reference:"都道府县参照",
+    credit:"底图：Natural Earth · 都道府县：日本国土地理院「地球地図日本」／Data of Japan",
+    marks:[[-3000,"绳文"],[710,"奈良"],[1185,"镰仓"],[1575,"战国"],[1869,"明治"],[2019,"2019"]],
+    geography:[[132,40,"日本海"],[144,30,"太平洋"],[125,28,"东海"],[127,35,"朝鲜半岛"]],
+  },
+};
+const requestedEdition = new URLSearchParams(location.search).get("atlas");
+const edition = Object.hasOwn(ATLASES,requestedEdition) ? requestedEdition : "world";
+const atlas = ATLASES[edition];
+const periods = atlas.periods, eras = atlas.eras;
+const [x0,xScale,y0,yScale] = atlas.projection;
+const x = (longitude) => (longitude - x0) * xScale;
+const y = (latitude) => (y0 - latitude) * yScale;
 const points = (text) => text.trim().split(/\s+/).map((pair) => pair.split(",").map(Number));
 const line = (coordinates) => coordinates.map(([lon, lat], i) =>
   `${i ? "L" : "M"}${x(lon).toFixed(2)},${y(lat).toFixed(2)}`).join("");
 const geoPath = (polygons) => polygons.flatMap((polygon) => polygon.map((ring) => line(ring) + "Z")).join("");
-const shape = (text) => text.split("|").map((ring) => line(points(ring)) + "Z").join("");
-const last = HISTORY.length - 1;
-const firstOfEra = ERAS.map((_, era) => HISTORY.findIndex((period) => period.era === era));
+const adminByCode = new Map(atlas.admin.map(([code,,,polygons])=>[code,polygons]));
+const shape = (outline) => Array.isArray(outline) ? geoPath(outline.flatMap((code)=>adminByCode.get(code) ?? [])) :
+  outline.split("|").map((ring) => line(points(ring)) + "Z").join("");
+const last = periods.length - 1;
+const firstOfEra = eras.map((_, era) => periods.findIndex((period) => period.era === era));
 const speeds = [1, 1.5, 2, 0.5];
 const abbrevs = new Map([
   ["唐在西域的都护府影响区", "西域都护府"],["西域都护府影响区", "西域都护府"],
@@ -30,12 +62,12 @@ const abbrevs = new Map([
 ]);
 const map = $("map");
 const zoomLevels = [1,1.5,2.2,3.2,4.8,7];
-let zoomLevel = 0, center = [450,210], showProvinces = true, drag = null, skipMapClick = false;
+let zoomLevel = 0, center = [450,210], showProvinces = atlas.showAdmin, drag = null, skipMapClick = false;
 const provinceAnchors = {
   "内蒙古":[112.8,44],"河北":[114.7,38.5],"甘肃":[101.5,38.8],"宁夏":[106.25,37.3],
   "北京":[116.35,40.28],"天津":[117.33,39.03],"重庆":[107.95,29.85],
 };
-let current = HISTORY.findIndex((period) => period.year === 742);
+let current = periods.findIndex((period) => period.year === atlas.initial);
 let selected = null;
 let timer = null;
 let speedIndex = 0;
@@ -43,29 +75,46 @@ let regionElements = [];
 let openCapital = null;
 
 function renderBase() {
-  const path = geoPath(LAND);
+  document.documentElement.dataset.edition = edition;
+  if (edition !== "world") document.title = `History Atlas · ${atlas.title.join("")}`;
+  $("title").replaceChildren(document.createTextNode(atlas.title[0]),html("span",atlas.title[1]));
+  $("edition-kicker").textContent = atlas.kicker;
+  $("edition-intro").textContent = atlas.intro;
+  document.querySelector(`.edition-nav [data-edition="${edition}"]`).setAttribute("aria-current","page");
+  $("map-credit").textContent = atlas.credit;
+  $("province-toggle").textContent = atlas.reference;
+  $("province-toggle").title = `显示或隐藏${atlas.reference}`;
+  $("province-toggle").setAttribute("aria-pressed",String(showProvinces));
+  $("reference-key").textContent = atlas.reference;
+  $("province-lines").classList.toggle("layer-off",!showProvinces);
+  const path = geoPath(atlas.land);
   $("land").setAttribute("d", path);
   $("land-mask").setAttribute("d", path);
-  for (const [code,, name,, polygons] of PROVINCES) {
+  for (const [code,name,,polygons] of atlas.admin) {
     $("province-lines").append(svg("path",{d:geoPath(polygons),"data-code":code},undefined));
     $("province-lines").lastChild.append(svg("title",{},name));
   }
-  for (let lon = 70; lon <= 140; lon += 5) {
-    $("graticule").append(svg("path", {d:line([[lon,14],[lon,57]])}));
+  const [lonStep,latStep] = atlas.graticule;
+  const maxLon = x0+900/xScale, minLat = y0-420/yScale;
+  for (let lon = Math.ceil(x0/lonStep)*lonStep; lon <= maxLon; lon += lonStep) {
+    $("graticule").append(svg("path", {d:line([[lon,minLat],[lon,y0]])}));
   }
-  for (let lat = 15; lat <= 55; lat += 5) {
-    $("graticule").append(svg("path", {d:line([[67,lat],[141,lat]])}));
+  for (let lat = Math.ceil(minLat/latStep)*latStep; lat <= y0; lat += latStep) {
+    $("graticule").append(svg("path", {d:line([[x0,lat],[maxLon,lat]])}));
   }
   const rivers = [
     "96,34.7 98.5,34.8 101,33.8 102.7,35.4 103.8,36.1 104.4,37.8 106.2,39 106.5,40.6 109.7,40.7 111,39.7 110.6,37 110.3,34.7 112.8,34.8 115,35.4 117,36.6 119,37.7",
     "91.4,33.7 94.7,33.3 96.8,32.1 99.2,30.4 99.6,28.1 101.8,26.6 103.3,27.1 104.6,28.7 106.6,29.6 108.5,30.3 111.3,30.5 113,29.4 114.3,30.6 116.1,29.8 118.8,32.1 121.8,31.4",
     "103,25.3 106.7,24.3 108,23.6 111.3,23.4 113.5,22.1",
   ];
-  for (const river of rivers) $("rivers").append(svg("path",{d:line(points(river))}));
-  for (const [lon,lat,name] of [[93,49,"阿尔泰山脉"],[83,35,"青藏高原"],[98,27,"横断山脉"],[115.6,26,"长江"],[127,36,"黄海"],[126.5,25,"东海"],[112.8,17.3,"南海"],[132,41,"日本海"]]) {
+  if (edition === "china") for (const river of rivers) $("rivers").append(svg("path",{d:line(points(river))}));
+  for (const [lon,lat,name] of atlas.geography) {
     $("geo-labels").append(svg("text",{x:x(lon),y:y(lat),class:"geo-label"},name));
   }
 }
+
+const getCapital = (period,region,index) => edition === "china" ? capitalFor(period,region,index) : region.capital;
+const getLocation = (capital) => capital.location || capitalLocation(capital);
 
 function mapBounds() {
   const zoom = zoomLevels[zoomLevel];
@@ -81,7 +130,7 @@ function setView(level, target = center) {
   map.classList.toggle("zoomed",zoomLevel>0);
   $("zoom-in").disabled = zoomLevel === zoomLevels.length-1;
   $("zoom-out").disabled = $("zoom-reset").disabled = zoomLevel === 0;
-  renderMapLabels(HISTORY[current]);
+  renderMapLabels(periods[current]);
 }
 
 function mapPoint(clientX,clientY) {
@@ -101,7 +150,7 @@ function buildMapControls() {
     showProvinces = !showProvinces;
     $("province-toggle").setAttribute("aria-pressed",String(showProvinces));
     $("province-lines").classList.toggle("layer-off",!showProvinces);
-    renderMapLabels(HISTORY[current]);
+    renderMapLabels(periods[current]);
   });
   $("zoom-in").addEventListener("click",() => setView(zoomLevel+1));
   $("zoom-out").addEventListener("click",() => setView(zoomLevel-1));
@@ -179,7 +228,7 @@ function buildMapControls() {
   let resizeFrame;
   new ResizeObserver(() => {
     cancelAnimationFrame(resizeFrame);
-    resizeFrame = requestAnimationFrame(() => renderMapLabels(HISTORY[current]));
+    resizeFrame = requestAnimationFrame(() => renderMapLabels(periods[current]));
   }).observe(map);
   setView(0);
 }
@@ -196,8 +245,8 @@ function closeCapitalPopup() {
 
 function renderCapitalPopup() {
   const popup = $("capital-popup");
-  const period = HISTORY[current];
-  const capital = openCapital === null ? null : capitalFor(period,period.regions[openCapital],openCapital);
+  const period = periods[current];
+  const capital = openCapital === null ? null : getCapital(period,period.regions[openCapital],openCapital);
   const marker = openCapital === null ? null : map.querySelector(`[data-capital="${openCapital}"]`);
   if (!capital || typeof capital === "string" || !marker) {
     popup.hidden = true;
@@ -206,7 +255,7 @@ function renderCapitalPopup() {
   const frame = popup.parentElement.getBoundingClientRect();
   const dot = marker.getBoundingClientRect();
   $("capital-popup-name").textContent = capital.name;
-  $("capital-popup-location").textContent = `今址：${capitalLocation(capital)}`;
+  $("capital-popup-location").textContent = `今址：${getLocation(capital)}`;
   popup.hidden = false;
   const pad = 8;
   const dx = (dot.left+dot.right)/2-frame.left;
@@ -223,7 +272,7 @@ const displayDate = ({year, approx}, full = false) =>
 const timelineRange = $("year-range");
 
 function buildControls() {
-  ERAS.forEach((era,i) => {
+  eras.forEach((era,i) => {
     const button = html("button",era);
     button.type = "button";
     button.addEventListener("click",() => seek(firstOfEra[i]));
@@ -235,7 +284,9 @@ function buildControls() {
     tick.style.left = `${i/last*100}%`;
     $("ticks").append(tick);
   }
-  for (const [i, label] of [[0,"前3000"],[6,"战国"],[11,"三国"],[17,"盛唐"],[24,"明"],[last,"2020"]]) {
+  for (const [year,label] of atlas.marks) {
+    const i = periods.findIndex((period)=>period.year === year);
+    if (i < 0) continue;
     const mark = html("span",label);
     mark.style.left = `${i/last*100}%`;
     document.querySelector(".track-labels").append(mark);
@@ -307,7 +358,7 @@ function renderMap(period) {
       $("territory-clips").append(mask);
       group.setAttribute("mask",`url(#${id})`);
     }
-    const territory = svg("path",{d,fill:region.color,class:"territory",role:"button",tabindex:"0","aria-label":`查看${region.name}`,"aria-pressed":"false"});
+    const territory = svg("path",{d,fill:region.color,"fill-rule":Array.isArray(region.outline) ? "evenodd" : "nonzero",class:"territory",role:"button",tabindex:"0","aria-label":`查看${region.name}`,"aria-pressed":"false"});
     territory.append(svg("title",{},region.name));
     territory.addEventListener("click",() => selectRegion(i,true));
     territory.addEventListener("keydown",(event) => {
@@ -335,7 +386,7 @@ function renderMap(period) {
 
 function renderMapLabels(period) {
   for (const id of ["capital","polity-labels","province-labels"]) $(id).replaceChildren();
-  $("geo-labels").classList.toggle("layer-off",showProvinces);
+  $("geo-labels").classList.toggle("layer-off",showProvinces && edition === "china");
   const scale = map.getScreenCTM()?.a;
   if (!scale) { renderCapitalPopup(); return; }
   const [left,top,w,h] = mapBounds();
@@ -372,8 +423,8 @@ function renderMapLabels(period) {
       return label;
     }
   }
-  const capitals = period.regions.map((region,i) => ({capital:capitalFor(period,region,i),region,i}))
-    .filter(({capital}) => typeof capital !== "string" && visible(x(capital.lon),y(capital.lat)));
+  const capitals = period.regions.map((region,i) => ({capital:getCapital(period,region,i),region,i}))
+    .filter(({capital}) => capital && typeof capital !== "string" && visible(x(capital.lon),y(capital.lat)));
   for (const {capital} of capitals) {
     const cx=x(capital.lon),cy=y(capital.lat), r=5/scale;
     occupied.push([cx-r,cy-r,cx+r,cy+r]);
@@ -385,7 +436,7 @@ function renderMapLabels(period) {
     const point = svg("circle",{cx,cy,r:(selected === i ? 4.5 : 3.3)/scale,class:"capital-point"+(selected === i ? " selected" : ""),
       role:"button",tabindex:"0","data-capital":i,"aria-expanded":String(openCapital === i),"aria-controls":"capital-popup",
       "aria-label":`${region.name} · ${capital.role}：${capital.name}，查看今址`});
-    point.append(svg("title",{},`${capital.name} · ${capitalLocation(capital)}`));
+    point.append(svg("title",{},`${capital.name} · ${getLocation(capital)}`));
     point.addEventListener("click",() => selectRegion(i,true,true));
     point.addEventListener("keydown",(event) => {
       if (event.key !== " " && event.key !== "Enter") return;
@@ -399,10 +450,11 @@ function renderMapLabels(period) {
     place($("polity-labels"),abbrevs.get(region.name) || region.name,x(lon),y(lat),13,"polity-label",offsets.slice(0,13));
   }
   if (showProvinces) {
-    for (const [,name,,anchor] of PROVINCES) {
-      if (!zoomLevel && ["北京","天津","上海","重庆","香港","澳门","宁夏"].includes(name)) continue;
+    for (const [,name,anchor] of atlas.admin) {
+      if (!anchor || (!zoomLevel && edition === "china" && ["北京","天津","上海","重庆","香港","澳门","宁夏"].includes(name))) continue;
       const [lon,lat] = provinceAnchors[name] || anchor;
-      place($("province-labels"),name,x(lon),y(lat),10,"province-label",zoomLevel ? offsets.slice(0,7) : offsets.slice(0,1));
+      const text = edition === "japan" ? name.replace(/(県|府|都)$/,"") : name;
+      place($("province-labels"),text,x(lon),y(lat),10,"province-label",zoomLevel ? offsets.slice(0,7) : offsets.slice(0,1));
     }
   }
   renderCapitalPopup();
@@ -413,12 +465,18 @@ function renderDetails(period) {
   if (selected !== null) {
     const region = period.regions[selected];
     $("details-title").textContent = region.name;
-    const capital = capitalFor(period,region,selected);
+    const capital = getCapital(period,region,selected) ?? "此节点未标单一政治中心。";
     const capitalDetails = typeof capital === "string" ? [html("p",capital,"polity-capital")] : [
       html("p",`${capital.role}：${capital.name}`,"polity-capital"),
-      html("p",`今址：${capitalLocation(capital)}`,"modern-location"),
+      html("p",`今址：${getLocation(capital)}`,"modern-location"),
     ];
     $("details").replaceChildren(...capitalDetails,html("p",region.description,"polity-description"));
+    if (edition === "world" && /^(日本|清|明|元|宋|唐|汉|商|东周|战国|南北朝|中华)/.test(region.name)) {
+      const topic = region.name.startsWith("日本") ? "japan" : "china";
+      const link = html("a",`深入查看${ATLASES[topic].title.join("")} ↗`,"detail-link");
+      link.href = `?atlas=${topic}`;
+      $("details").append(link);
+    }
     return;
   }
   $("details-title").textContent = "关键历史事件";
@@ -442,7 +500,7 @@ function selectRegion(index, pause, fromCapital = false) {
     territory.setAttribute("aria-pressed",String(on));
     button.setAttribute("aria-pressed",String(on));
   });
-  renderDetails(HISTORY[current]);
+  renderDetails(periods[current]);
   const scale = map.getScreenCTM()?.a;
   for (const point of $("capital").querySelectorAll(".capital-point")) {
     const i = Number(point.dataset.capital);
@@ -458,8 +516,8 @@ function render(index) {
   current = Math.max(0,Math.min(last,index));
   selected = null;
   openCapital = null;
-  const period = HISTORY[current];
-  $("story-era").textContent = ERAS[period.era];
+  const period = periods[current];
+  $("story-era").textContent = eras[period.era];
   $("story-index").textContent = `${String(current+1).padStart(2,"0")} / ${last+1}`;
   $("story-year").replaceChildren(
     html("span",`${period.approx ? "约" : ""}公元${period.year < 0 ? "前" : ""}`),

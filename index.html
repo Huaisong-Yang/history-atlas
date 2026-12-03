@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f2e9">
+  <title>华夏纪年 · 中国历史交互地图</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="land.js"></script>
+  <script defer src="provinces.js"></script>
+  <script defer src="history.js"></script>
+  <script defer src="capitals.js"></script>
+  <script defer src="atlas.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./index.html" aria-label="华夏纪年首页">
+        <span class="seal" aria-hidden="true">史</span>
+        <span><strong>华夏纪年</strong><small>ATLAS OF CHINESE HISTORY</small></span>
+      </a>
+      <button class="about" id="about" type="button"><span aria-hidden="true">ⓘ</span> 关于图册</button>
+    </div>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <p class="eyebrow"><span></span> 一部可以滑动的中国史</p>
+      <h1 id="title">纵览中华<span>五千年</span></h1>
+      <p class="intro-copy">从史前文化到当代，沿时间轴观察疆域变迁与历史转折。</p>
+    </section>
+    <section class="atlas" aria-label="中国历史交互图册">
+      <nav class="era-nav" id="eras" aria-label="按时期跳转"></nav>
+      <div class="atlas-grid">
+        <div class="map-frame">
+          <svg id="map" viewBox="0 0 900 420" role="group" tabindex="0" aria-label="历史疆域示意地图" aria-describedby="map-help">
+            <defs>
+              <radialGradient id="sea" cx="45%" cy="40%" r="75%"><stop stop-color="#263b46"/><stop offset="1" stop-color="#14242f"/></radialGradient>
+              <pattern id="grain" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 1h1M3 4h1" stroke="#becab6" stroke-opacity=".1"/></pattern>
+              <clipPath id="land-clip"><path id="land-mask" clip-rule="evenodd"/></clipPath>
+              <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><path d="M0 0v8" stroke="#15242c" stroke-opacity=".40" stroke-width="2"/></pattern>
+              <g id="territory-clips"></g>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#sea)"/>
+            <path id="land" class="land" fill-rule="evenodd"/>
+            <rect width="100%" height="100%" fill="url(#grain)" clip-path="url(#land-clip)"/>
+            <g id="graticule"></g>
+            <g id="territories" clip-path="url(#land-clip)"></g>
+            <g id="rivers"></g>
+            <g id="province-lines" aria-hidden="true"></g>
+            <g id="geo-labels"></g>
+            <g id="province-labels" aria-hidden="true"></g>
+            <g id="polity-labels" aria-hidden="true"></g>
+            <g id="capital"></g>
+          </svg>
+          <div class="map-badge"><i></i> <span id="map-mode">疆域示意</span></div>
+          <div class="map-tools" role="group" aria-label="地图缩放和图层">
+            <button type="button" id="province-toggle" aria-pressed="true" title="显示或隐藏现代省级参照">省级参照</button>
+            <div class="zoom-tools">
+              <button type="button" id="zoom-in" aria-label="放大地图" title="放大">+</button>
+              <button type="button" id="zoom-out" aria-label="缩小地图" title="缩小">−</button>
+              <button type="button" id="zoom-reset" aria-label="恢复全图" title="恢复全图">全图</button>
+            </div>
+          </div>
+          <div id="capital-popup" class="capital-popup" role="region" aria-label="都城的现代位置" hidden>
+            <button type="button" id="capital-popup-close" aria-label="关闭位置提示">×</button>
+            <strong id="capital-popup-name"></strong>
+            <span id="capital-popup-location"></span>
+          </div>
+          <div class="map-legend"><div id="legend"></div><small id="map-help"><span class="key-capital"></span> 点击都城看今址 <span class="key-province"></span> 现代省级区划 · 滚轮缩放</small></div>
+        </div>
+        <aside class="story" aria-label="时期及关键历史事件">
+          <div class="story-top">
+            <div class="story-meta"><span id="story-era"></span><span id="story-index"></span></div>
+            <div class="story-year" id="story-year"></div>
+            <h2 id="story-title"></h2>
+            <p id="story-description"></p>
+          </div>
+          <div class="story-details">
+            <div class="details-head"><h3 id="details-title">关键历史事件</h3><button type="button" id="clear-polity" hidden>返回事件 ↗</button></div>
+            <div id="details"></div>
+          </div>
+        </aside>
+      </div>
+      <section class="timeline" aria-label="历史时间轴">
+        <div class="playback">
+          <button type="button" class="step" id="previous" aria-label="上一历史节点" title="上一节点">‹</button>
+          <button type="button" class="play" id="play" aria-label="自动播放" title="自动播放"><span aria-hidden="true"></span></button>
+          <button type="button" class="step" id="next" aria-label="下一历史节点" title="下一节点">›</button>
+        </div>
+        <div class="scrubber">
+          <div class="scrubber-head"><label for="year-range">历史时间轴</label><span id="timeline-date"></span></div>
+          <div class="track"><div class="track-line"></div><div id="ticks" aria-hidden="true"></div><input id="year-range" type="range" min="0" value="0" step="1"></div>
+          <div class="track-labels" aria-hidden="true"></div>
+        </div>
+        <button type="button" id="speed" class="speed" aria-label="播放速度 1 倍，点击切换" title="切换播放速度">1×</button>
+      </section>
+      <p class="footnote">时间轴按历史节点排列，间隔并非等年距。<span>底图：Natural Earth · 现代区划：DataV · 历史疆域：教学示意</span></p>
+    </section>
+  </main>
+  <dialog id="about-dialog" aria-labelledby="about-title">
+    <form method="dialog"><button class="dialog-close" aria-label="关闭">×</button></form>
+    <p class="eyebrow"><span></span> 阅读指南</p>
+    <h2 id="about-title">关于这份图册</h2>
+    <p>拖动时间轴、点击时期标签，或按播放键，依次查看离散的历史节点。选中疆域或图例可以查看对应的政权或文化说明。</p>
+    <p>实线色块是历史疆域的教学示意，斜纹表示活动或影响范围等；示意轮廓相交时，只保留一个可见色块，不据此断定实际归属。白色虚线是现代省级区划参照，不表示古代行政边界。未着色也不代表没有政权。</p>
+    <p>把鼠标放到地图上可用滚轮缩放；放大后可拖动地图。点击都城圆点或名称可查看对应的现代地名。圆点表示历史都城、治所或政治中心的约址，没有单一中心或无法可靠定位时，可点图例查看说明。</p>
+    <p>陆地底图来自 <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a>（公有领域）；省级参照来自 <a href="https://datav.aliyun.com/portal/school/atlas/area_selector" target="_blank" rel="noopener noreferrer">阿里云 DataV 地理小工具</a>。两套地理数据在局部海岸和边缘可能不完全吻合。历史色块不是实测边界，深入查阅可参照《中国历史地图集》与 <a href="https://chgis.fas.harvard.edu/" target="_blank" rel="noopener noreferrer">CHGIS</a>。</p>
+  </dialog>
+</body>
+</html>
